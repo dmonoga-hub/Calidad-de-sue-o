@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Estadística Descriptiva</title>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.3.2/papaparse.min.js"></script>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <style>
+        body { font-family: 'Arial', sans-serif; max-width: 1000px; margin: 0 auto; padding: 30px; }
+        h1,h2,h3 { text-align: center; }
+        .section { margin: 40px 0; }
+        .code-block { background: #f4f4f4; padding: 10px; border-radius: 5px; font-family: monospace; }
+        table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+        table, th, td { border: 1px solid #ccc; }
+        th, td { padding: 5px; text-align: center; }
+        .highlight { background-color: #eef; }
+        #welcome { padding: 30px; border-radius: 15px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; box-shadow: 0 10px 30px rgba(0,0,0,0.2); position: relative; }
+        #welcome h1 { font-size: 2.5em; margin-bottom: 20px; text-shadow: 2px 2px 4px rgba(0,0,0,0.3); }
+        #welcome p { font-size: 1.2em; line-height: 1.6; }
+        /* preparatory loader overlay */
+        #loaderOverlay { position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(255,255,255,0.8); display:flex; align-items:center; justify-content:center; z-index:999; visibility:hidden; }
+        .spinner { border: 8px solid #f3f3f3; border-top: 8px solid #667eea; border-radius: 50%; width:60px; height:60px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        #statusBar { position: fixed; top:0; left:0; width:100%; background:#764ba2; color:white; padding:5px 10px; font-size:0.9em; z-index:1000; text-align:center; display:none; }
+        #data-table { display:none; }
+        .section h2 { background: #764ba2; color: white; padding: 8px; border-radius: 5px; }
+        .section h3 { background: #667eea; color: white; padding: 6px; border-radius: 4px; }
+        .section { background: #f9f9f9; padding: 20px; border-radius: 8px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+    </style>
+</head>
+<body>
+    <div id="statusBar">Cargando...</div>
+    <div id="loaderOverlay"><div><div class="spinner"></div><p id="loaderText">Procesando datos...</p></div></div>
+    <div id="welcome">
+        <h1>📈 ESTADÍSTICA DESCRIPTIVA</h1>
+        <p>¡Bienvenido/a a este informe interactivo! 🎉</p>
+        <p>Exploraremos los fundamentos de la estadística descriptiva de manera práctica y visual.</p>
+        <p><strong>📅 Fecha:</strong> <span id="fecha"></span><br>
+           <strong>👤 Docente:</strong> Ludwing Arocha<br>
+           <strong>🎯 Objetivo:</strong> Aprender a analizar datos descriptivamente</p>
+        <blockquote style="font-style: italic; background-color: rgba(255,255,255,0.2); padding: 10px; border-radius: 10px;">
+            "La estadística es la gramática de la ciencia" - Karl Pearson
+        </blockquote>
+    </div>
+
+    <div class="section">
+        <h2>🚀 ¿Qué aprenderemos hoy?</h2>
+        <ul>
+            <li>Importación y exploración de datos</li>
+            <li>Cálculo de medidas descriptivas</li>
+            <li>Visualización de distribuciones</li>
+            <li>Interpretación de resultados</li>
+        </ul>
+    </div>
+
+    <div class="section" id="file-selector">
+        <h2>📂 Cargar archivo CSV</h2>
+        <p>Seleccione el archivo de base de datos (por ejemplo <code>calidad sueño.csv</code>):</p>
+        <input type="file" id="csvFile" accept=".csv" />
+        <p id="fileError" style="color:red;"></p>
+    </div>
+    <button id="toggleTable" style="display:none; margin:auto;">Mostrar/Ocultar datos</button>
+    <div id="content"></div>
+    <div id="data-table"></div>
+
+    <script>
+        document.getElementById('fecha').textContent = new Date().toLocaleDateString('es-ES');
+        function showStatus(msg){ const bar=document.getElementById('statusBar'); bar.textContent=msg; bar.style.display='block';
+            clearTimeout(bar._timeout);
+            bar._timeout = setTimeout(()=>{ bar.style.display='none'; },3000);
+        }
+        function hideStatus(){ const bar=document.getElementById('statusBar'); bar.style.display='none'; clearTimeout(bar._timeout); }
+        function showLoader(msg){ document.getElementById('loaderText').textContent=msg; document.getElementById('loaderOverlay').style.visibility='visible'; }
+        function hideLoader(){ document.getElementById('loaderOverlay').style.visibility='hidden'; }
+        document.getElementById('toggleTable').addEventListener('click',()=>{
+            const tbl=document.getElementById('data-table');
+            tbl.style.display = tbl.style.display==='none' ? 'block' : 'none';
+        });
+
+        function mean(arr) { return arr.reduce((a,b)=>a+b,0)/arr.length; }
+        function median(arr) {
+            arr = arr.slice().sort((a,b)=>a-b);
+            const mid = Math.floor(arr.length/2);
+            return arr.length % 2 === 0 ? (arr[mid-1]+arr[mid])/2 : arr[mid];
+        }
+        function quantile(arr, q) {
+            arr = arr.slice().sort((a,b)=>a-b);
+            const pos = (arr.length - 1) * q;
+            const base = Math.floor(pos);
+            const rest = pos - base;
+            if (arr[base+1] !== undefined) {
+                return arr[base] + rest * (arr[base+1] - arr[base]);
+            } else {
+                return arr[base];
+            }
+        }
+        function variance(arr) {
+            const m = mean(arr);
+            return mean(arr.map(x=>Math.pow(x-m,2)));
+        }
+        function std(arr) { return Math.sqrt(variance(arr)); }
+
+        function buildTable(headers, rows) {
+            let html = '<table><tr>';
+            headers.forEach(h=>html+='<th>'+h+'</th>');
+            html += '</tr>';
+            rows.forEach(r=>{
+                html += '<tr>' + r.map(c=>'<td>'+c+'</td>').join('') + '</tr>';
+            });
+            html += '</table>';
+            return html;
+        }
+
+        // handler to parse chosen file
+        document.getElementById('csvFile').addEventListener('change', function(event) {
+            const file = event.target.files[0];
+            if(!file) {
+                document.getElementById('fileError').textContent = 'No se seleccionó ningún archivo.';
+                return;
+            }
+            document.getElementById('fileError').textContent = '';
+            showStatus('Leyendo archivo...');
+            showLoader('Cargando datos...');
+            Papa.parse(file, {
+                header: true,
+                delimiter: ',',
+                skipEmptyLines: true,
+                dynamicTyping: true,
+                complete: function(results) {
+                    hideLoader();
+                    hideStatus();
+                    if(results.errors && results.errors.length) {
+                        console.error('Errores al parsear:', results.errors);
+                    }
+                    // clean whitespace in keys
+                    const df = results.data.map(r=>{
+                        const obj={};
+                        Object.keys(r).forEach(k=>{
+                            obj[k.trim()]=r[k];
+                        });
+                        return obj;
+                    }).filter(r=>Object.keys(r).length>1);
+                    const tableContainer = document.getElementById('data-table');
+                    tableContainer.innerHTML = '';
+                    if(df.length) {
+                        const headers = Object.keys(df[0]);
+                        const rows = df.map(r=>headers.map(h=>r[h]));
+                        tableContainer.innerHTML = '<div class="section"><h2>📋 Contenido de la Base de Datos</h2>'+ buildTable(headers, rows) +'</div>';
+                        document.getElementById('toggleTable').style.display = 'block';
+                        document.getElementById('file-selector').style.display = 'none';
+                        showStatus('Archivo cargado correctamente.');
+                    }
+                    analyze(df);
+                },
+                error: function(err) {
+                    hideLoader();
+                    hideStatus();
+                    console.error('PapaParse error', err);
+                    document.getElementById('fileError').textContent = 'Error al leer el archivo.';
+                }
+            });
+        });
+
+        // try loading default file located alongside the HTML
+        function tryDefault() {
+            showStatus('Cargando archivo por defecto...');
+            showLoader('Cargando datos...');
+            Papa.parse('calidad sueño.csv', {
+                header: true,
+                delimiter: ',',
+                skipEmptyLines: true,
+                dynamicTyping: true,
+                download: true,
+                complete: function(results) {
+                    hideLoader();
+                    hideStatus();
+                    if(results.errors && results.errors.length) console.error('Errores al parsear default:', results.errors);
+                    const df = results.data.map(r=>{
+                        const obj={};
+                        Object.keys(r).forEach(k=>{obj[k.trim()]=r[k];});
+                        return obj;
+                    }).filter(r=>Object.keys(r).length>1);
+                    const tableContainer = document.getElementById('data-table');
+                    tableContainer.innerHTML = '';
+                    if(df.length) {
+                        const headers = Object.keys(df[0]);
+                        const rows = df.map(r=>headers.map(h=>r[h]));
+                        tableContainer.innerHTML = '<div class="section"><h2>📋 Contenido de la Base de Datos</h2>'+ buildTable(headers, rows) +'</div>';
+                        document.getElementById('toggleTable').style.display = 'block';
+                        document.getElementById('file-selector').style.display = 'none';
+                        showStatus('Archivo por defecto cargado.');
+                    }
+                    analyze(df);
+                },
+                error: function(e){
+                    hideLoader();
+                    hideStatus();
+                    console.log('No se pudo cargar archivo por defecto',e);
+                }
+            });
+        }
+        window.addEventListener('load', tryDefault);
+
+        function analyze(df) {
+            showLoader('Generando estadísticas y gráficos...');
+            const section = document.getElementById('content');
+            if(df.length === 0) {
+                section.innerHTML += '<p>No hay datos en el archivo.</p>';
+                hideLoader();
+                return;
+            }
+            // determine columns
+            const headers = Object.keys(df[0]);
+            // separate numeric and categorical
+            const numericCols = [];
+            const categoricalCols = [];
+            headers.forEach(h=>{
+                const vals = df.map(r=>r[h]);
+                if(vals.every(v=>typeof v==='number' && !isNaN(v))) {
+                    numericCols.push(h);
+                } else {
+                    categoricalCols.push(h);
+                }
+            });
+
+            // stats for each numeric column
+            numericCols.forEach(col=>{
+                showStatus('Calculando y graficando columna '+col+'...');
+                const values = df.map(r=>r[col]);
+                const mi = mean(values);
+                const med = median(values);
+                const q1 = quantile(values,0.25);
+                const q3 = quantile(values,0.75);
+                const ri = Math.max(...values) - Math.min(...values);
+                const varinc = variance(values);
+                const stdinc = std(values);
+                section.innerHTML += `<div class="section"><h2>🔢 Estadísticas descriptivas de ${col}</h2>` +
+                    `<p>Media: ${mi.toFixed(2)}</p>`+
+                    `<p>Mediana: ${med.toFixed(2)}</p>`+
+                    `<p>Q1: ${q1.toFixed(2)}, Q3: ${q3.toFixed(2)}</p>`+
+                    `<p>Rango: ${ri.toFixed(2)}</p>`+
+                    `<p>Varianza: ${varinc.toFixed(2)}, Desviación estándar: ${stdinc.toFixed(2)}</p></div>`;
+                // histogram
+                const histDiv = document.createElement('div');
+                histDiv.id = 'hist_'+col;
+                section.appendChild(histDiv);
+                Plotly.newPlot(histDiv, [{x: values, type:'histogram', name:col, marker:{color:'skyblue', line:{color:'black',width:1}}}],
+                    {title:`Distribución de ${col}`, xaxis:{title:col}, yaxis:{title:'Frecuencia'}});
+                // boxplot
+                const boxDiv = document.createElement('div'); boxDiv.id='box_'+col; section.appendChild(boxDiv);
+                Plotly.newPlot(boxDiv, [{y: values, type:'box', name:col}],{title:`Diagrama de Cajas de ${col}`});
+            });
+
+            // pie charts for categorical columns with limited unique values
+            categoricalCols.forEach(col=>{
+                const vals = df.map(r=>r[col]).filter(v=>v!=null);
+                const uniq = Array.from(new Set(vals));
+                if(uniq.length > 1 && uniq.length <= 20) {
+                    const counts = uniq.map(u=>vals.filter(v=>v===u).length);
+                    const pieDiv = document.createElement('div'); pieDiv.id='pie_'+col; section.appendChild(pieDiv);
+                    Plotly.newPlot(pieDiv,[{labels:uniq, values:counts, type:'pie', textinfo:'label+percent'}],{title:`Distribución de ${col}`});
+                    section.innerHTML += '<div class="section"><h3>Conteo de '+col+'</h3>' +
+                        buildTable([col,'Frecuencia'], uniq.map((u,i)=>[u,counts[i]])) + '</div>';
+                }
+            });
+            hideLoader();
+            hideStatus();
+        }
+    </script>
+</body>
+</html>
